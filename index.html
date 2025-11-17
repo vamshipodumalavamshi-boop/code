@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Text in Pixels — Steganography</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#0f1724; --card:#0b1220; --muted:#9aa4b2; --accent:#7c3aed; --glass: rgba(255,255,255,0.03);}
+*{box-sizing:border-box;}
+body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;background:linear-gradient(180deg,#051024 0%, #071327 100%);color:#e6eef6;min-height:100vh;display:flex;justify-content:center;padding:24px;}
+.app{width:100%; max-width:900px;}
+.hero{display:flex; gap:18px; align-items:center; margin-bottom:20px;}
+.spark{width:64px;height:64px;border-radius:12px;background:linear-gradient(135deg,#6a5cff,#9b6bff);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:28px;color:white;box-shadow:0 6px 20px rgba(124,58,237,0.18);}
+h1{margin:0;font-size:22px;} p.lead{margin:0;color:var(--muted);}
+.container{display:grid; grid-template-columns:1fr 1fr; gap:18px; align-items:start;}
+.card{background:var(--card); border-radius:12px; padding:16px; box-shadow:0 6px 18px rgba(2,6,23,0.6); border:1px solid rgba(255,255,255,0.03);}
+.card h2{margin:0 0 8px 0;font-size:16px;}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:8px;}
+textarea{width:100%;min-height:140px;padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:var(--glass);color:inherit;resize:vertical;}
+input[type=file]{display:block;margin-bottom:8px;}
+.btn{display:inline-flex;gap:8px;align-items:center;padding:10px 12px;border-radius:8px;border:0;background:linear-gradient(90deg,#7c3aed,#a78bfa);color:white;cursor:pointer;font-weight:600;}
+.btn.outline{background:transparent;border:1px solid rgba(255,255,255,0.06);color:#dbeafe;}
+.row{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap;}
+.image-preview{max-width:100%;border-radius:8px;border:1px solid rgba(255,255,255,0.03);background:#071127;padding:6px;}
+.muted{color:var(--muted);font-size:13px;}
+.char-count{font-size:13px;color:var(--muted);margin-top:8px;}
+.result-box{white-space:pre-wrap;background:#061226;padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);margin-top:10px;color:#dbeafe;}
+footer{margin-top:18px;color:var(--muted);font-size:13px;text-align:center;}
+@media (max-width:880px){.container{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="hero">
+    <div class="spark">✨</div>
+    <div>
+      <h1>Text in Pixels</h1>
+      <p class="lead">Encode text in your own image and decode it — frontend-only steganography.</p>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- Encode -->
+    <div class="card">
+      <h2>Encode Text into Image</h2>
+      <label>Choose Cover Image</label>
+      <input type="file" id="file-input-image" accept="image/*">
+      <label>Secret Text</label>
+      <textarea id="encode-text" placeholder="Type your secret message"></textarea>
+      <div class="char-count" id="char-count">0 characters</div>
+      <div class="row">
+        <button id="encode-btn" class="btn">Encode</button>
+        <button id="clear-encode" class="btn outline">Clear</button>
+      </div>
+      <div style="margin-top:12px;">
+        <img id="encoded-img" class="image-preview" alt="encoded preview"/>
+        <button id="download-img" class="btn outline" style="margin-top:6px;">Download Encoded Image</button>
+      </div>
+    </div>
+
+    <!-- Decode -->
+    <div class="card">
+      <h2>Decode Image</h2>
+      <label>Select Encoded Image</label>
+      <input type="file" id="file-input" accept="image/*"/>
+      <img id="preview-img" class="image-preview" style="display:none;margin-top:10px;"/>
+      <div class="row" style="margin-top:12px;">
+        <button id="decode-btn" class="btn">Decode</button>
+        <button id="clear-decode" class="btn outline">Clear</button>
+      </div>
+      <div class="result-box" id="decoded-text" style="margin-top:10px;"></div>
+      <button id="download-txt" class="btn outline" style="margin-top:8px;">Download Decoded Text</button>
+    </div>
+  </div>
+
+  <footer>Built with frontend steganography • Your text is hidden in pixels</footer>
+</div>
+
+<script>
+const fileInputImage = document.getElementById('file-input-image');
+const encodeTextEl = document.getElementById('encode-text');
+const charCount = document.getElementById('char-count');
+const encodeBtn = document.getElementById('encode-btn');
+const clearEncode = document.getElementById('clear-encode');
+const encodedImg = document.getElementById('encoded-img');
+const downloadImgBtn = document.getElementById('download-img');
+
+const fileInput = document.getElementById('file-input');
+const previewImg = document.getElementById('preview-img');
+const decodeBtn = document.getElementById('decode-btn');
+const clearDecode = document.getElementById('clear-decode');
+const decodedTextEl = document.getElementById('decoded-text');
+const downloadTxtBtn = document.getElementById('download-txt');
+
+// Helpers
+function textToBinary(str){return str.split('').map(c=>c.charCodeAt(0).toString(2).padStart(8,'0')).join('');}
+function binaryToText(bin){
+  let result='';
+  for(let i=0;i<bin.length;i+=8){
+    const byte = bin.slice(i,i+8);
+    if(byte==='00000000') break;
+    result+=String.fromCharCode(parseInt(byte,2));
+  }
+  return result;
+}
+
+// Encode
+let uploadedImage = new Image();
+fileInputImage.addEventListener('change', e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => { uploadedImage.src = ev.target.result; }
+  reader.readAsDataURL(file);
+});
+
+encodeTextEl.addEventListener('input', ()=>{ charCount.textContent = encodeTextEl.value.length + ' characters'; });
+
+encodeBtn.addEventListener('click', ()=>{
+  if(!uploadedImage.src) return alert('Upload an image first.');
+  const text = encodeTextEl.value;
+  if(!text) return alert('Enter text to encode');
+
+  const canvas = document.createElement('canvas');
+  canvas.width = uploadedImage.width;
+  canvas.height = uploadedImage.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(uploadedImage, 0, 0);
+
+  const imageData = ctx.getImageData(0,0,canvas.width,canvas.height);
+  const data = imageData.data;
+  const binaryText = textToBinary(text)+'00000000';
+
+  for(let i=0;i<binaryText.length;i++){ data[i] = (data[i] & 0xFE) | parseInt(binaryText[i]); }
+  ctx.putImageData(imageData,0,0);
+
+  encodedImg.src = canvas.toDataURL('image/png');
+});
+
+downloadImgBtn.addEventListener('click', ()=>{
+  if(!encodedImg.src) return alert('No image to download');
+  const a=document.createElement('a'); a.href=encodedImg.src; a.download='encoded-text.png'; a.click();
+});
+
+// Decode
+fileInput.addEventListener('change', e=>{
+  const f = e.target.files[0];
+  if(!f){ previewImg.style.display='none'; return; }
+  const url = URL.createObjectURL(f);
+  previewImg.src = url; previewImg.style.display='block';
+  decodedTextEl.textContent='';
+});
+
+decodeBtn.addEventListener('click', ()=>{
+  const f=fileInput.files[0];
+  if(!f) return alert('Select encoded image');
+  const img=new Image();
+  const reader=new FileReader();
+  reader.onload=e=>{ img.src=e.target.result; }
+  reader.readAsDataURL(f);
+
+  img.onload=()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=img.width; canvas.height=img.height;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(img,0,0);
+    const data = ctx.getImageData(0,0,img.width,img.height).data;
+    let binary='';
+    for(let i=0;i<data.length;i++){ binary += (data[i]&1); }
+    decodedTextEl.textContent = binaryToText(binary);
+    if(decodedTextEl.textContent) alert('Text decoded! You can download it.');
+  };
+});
+
+// Download decoded text
+downloadTxtBtn.addEventListener('click', ()=>{
+  const txt = decodedTextEl.textContent;
+  if(!txt) return alert('No decoded text to download');
+  const blob = new Blob([txt], {type:'text/plain'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'decoded-text.txt';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// Clear
+clearEncode.addEventListener('click', ()=>{
+  encodeTextEl.value=''; charCount.textContent='0 characters'; encodedImg.src=''; uploadedImage.src='';
+});
+clearDecode.addEventListener('click', ()=>{
+  fileInput.value=''; previewImg.style.display='none'; decodedTextEl.textContent='';
+});
+</script>
+</body>
+</html>
+Decoded text (demo only)
